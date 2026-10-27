@@ -1,0 +1,124 @@
+<!doctype html>
+<!--
+  Tekna Dok: pagina di consenso per i client OAuth (Claude), 27/10/2026.
+  Supabase Auth ci manda qui con ?authorization_id=… (Site URL + Authorization Path, in Authentication › OAuth Server).
+  L'allenatore entra con email e codice come nell'app, vede chi chiede l'accesso e sceglie Consenti o Nega.
+  La sessione resta solo in memoria (persistSession: false): la pagina sta su un dominio condiviso (github.io).
+  Contiene solo l'indirizzo del progetto e la chiave pubblicabile, pubbliche per costruzione (sono anche nell'app).
+-->
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Tekna Dok · Accesso</title>
+<style>
+  :root { --bg: #f6f7f9; --card: #fff; --ink: #1d2329; --muted: #5d6873; --line: #dde2e7; --orange: #ff9900; --blue: #088adc; --err: #c62828; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #14181c; --card: #1d2329; --ink: #eef1f4; --muted: #9aa5b0; --line: #2f3740; --err: #ef7070; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--ink);
+         font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding: 16px; }
+  main { width: 100%; max-width: 380px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 24px; }
+  h1 { font-size: 20px; margin: 0 0 4px; } h1 b { color: var(--orange); }
+  p { margin: 8px 0; color: var(--muted); } p.ink { color: var(--ink); }
+  label { display: block; font-size: 14px; color: var(--muted); margin: 16px 0 6px; }
+  input { width: 100%; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: var(--ink); }
+  input:focus { outline: 2px solid var(--blue); border-color: transparent; }
+  .row { display: flex; gap: 8px; margin-top: 18px; }
+  button { flex: 1; font: inherit; font-weight: 600; padding: 11px 12px; border-radius: 10px; border: 0; cursor: pointer; background: var(--blue); color: #fff; }
+  button.quiet { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+  button:disabled { opacity: .5; cursor: default; }
+  ul { margin: 8px 0; padding-left: 20px; } li { margin: 4px 0; }
+  .err { color: var(--err); min-height: 1.4em; font-size: 14px; margin-top: 12px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Tekna <b>Dok</b></h1>
+
+  <section id="none" hidden>
+    <p>Questa pagina serve solo per collegare un'applicazione (per esempio Claude) a Tekna Dok: si apre da sola quando la colleghi.</p>
+  </section>
+
+  <form id="email" hidden>
+    <p class="ink">Entra con l'email del tuo account Dok: ti mandiamo un codice.</p>
+    <label for="mail">Email</label>
+    <input id="mail" type="email" autocomplete="email" required>
+    <div class="row"><button>Mandami il codice</button></div>
+  </form>
+
+  <form id="code" hidden>
+    <p class="ink">Scrivi il codice che hai ricevuto a <span id="sent"></span>.</p>
+    <label for="otp">Codice</label>
+    <input id="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" required>
+    <div class="row"><button type="button" class="quiet" id="back">Indietro</button><button>Entra</button></div>
+  </form>
+
+  <section id="ask" hidden>
+    <p class="ink"><b id="client"></b> chiede di accedere a Tekna Dok con il tuo account (<span id="who"></span>).</p>
+    <p>Potrà leggere e scrivere quello che puoi leggere e scrivere tu nella tua squadra: atleti, piano, sedute, test.</p>
+    <ul id="scopes" hidden></ul>
+    <div class="row"><button type="button" class="quiet" id="deny">Nega</button><button type="button" id="allow">Consenti</button></div>
+  </section>
+
+  <p class="err" id="err"></p>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3/dist/umd/supabase.js"></script>
+<script>
+  const URL_ = 'https://lfctbribuafafwderqqh.supabase.co'
+  const KEY = 'sb_publishable_vFAQJFltOOBdm9o1ZU8Uiw_Umgon2N0'
+  const sb = supabase.createClient(URL_, KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } })
+  const id = new URLSearchParams(location.search).get('authorization_id')
+  const $ = (x) => document.getElementById(x)
+  const show = (x) => ['none', 'email', 'code', 'ask'].forEach((k) => ($(k).hidden = k !== x))
+  const fail = (e) => ($('err').textContent = e ? (e.message || String(e)) : '')
+  const busy = (form, on) => form.querySelectorAll('button').forEach((b) => (b.disabled = on))
+  let email = ''
+
+  $('email').addEventListener('submit', async (ev) => {
+    ev.preventDefault(); fail(); busy(ev.target, true)
+    email = $('mail').value.trim()
+    const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: false } })
+    busy(ev.target, false)
+    if (error) return fail(error.message.includes('Signups not allowed') ? 'Questa email non ha un account Dok.' : error)
+    $('sent').textContent = email; $('otp').value = ''; show('code'); $('otp').focus()
+  })
+
+  $('back').addEventListener('click', () => { fail(); show('email') })
+
+  $('code').addEventListener('submit', async (ev) => {
+    ev.preventDefault(); fail(); busy(ev.target, true)
+    const { error } = await sb.auth.verifyOtp({ email, token: $('otp').value.trim(), type: 'email' })
+    busy(ev.target, false)
+    if (error) return fail('Codice non valido o scaduto.')
+    details()
+  })
+
+  async function details() {
+    const { data, error } = await sb.auth.oauth.getAuthorizationDetails(id)
+    if (error) return fail(error)
+    // Già consentito in passato: Supabase risponde senza authorization_id e con l'indirizzo a cui tornare.
+    if (!data.authorization_id && data.redirect_url) return location.assign(data.redirect_url)
+    $('client').textContent = (data.client && (data.client.name || data.client.client_name)) || "Un'applicazione"
+    $('who').textContent = (data.user && data.user.email) || email
+    const scopes = (data.scope || '').split(' ').filter(Boolean)
+    $('scopes').hidden = !scopes.length
+    $('scopes').replaceChildren(...scopes.map((s) => Object.assign(document.createElement('li'), { textContent: s })))
+    show('ask')
+  }
+
+  async function answer(yes) {
+    fail(); busy($('ask'), true)
+    const { data, error } = yes ? await sb.auth.oauth.approveAuthorization(id) : await sb.auth.oauth.denyAuthorization(id)
+    if (error) { busy($('ask'), false); return fail(error) }
+    if (data && data.redirect_url) location.assign(data.redirect_url)
+  }
+  $('allow').addEventListener('click', () => answer(true))
+  $('deny').addEventListener('click', () => answer(false))
+
+  show(id ? 'email' : 'none')
+</script>
+</body>
+</html>
