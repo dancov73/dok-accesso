@@ -70,7 +70,10 @@
   const URL_ = 'https://lfctbribuafafwderqqh.supabase.co'
   const KEY = 'sb_publishable_vFAQJFltOOBdm9o1ZU8Uiw_Umgon2N0'
   const sb = supabase.createClient(URL_, KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } })
-  const id = new URLSearchParams(location.search).get('authorization_id')
+  // L'id finisce nell'indirizzo di una richiesta fatta con l'account di chi entra: si accettano solo i segni che un id può avere,
+  // mai una barra, un «?» o un «%» che la porterebbero altrove (26/12/2026, docs/verifica-pubblicazione.md).
+  const asked = new URLSearchParams(location.search).get('authorization_id')
+  const id = asked && /^[A-Za-z0-9._~-]{8,256}$/.test(asked) ? asked : null
   const $ = (x) => document.getElementById(x)
   const show = (x) => ['none', 'email', 'code', 'ask'].forEach((k) => ($(k).hidden = k !== x))
   const fail = (e) => ($('err').textContent = e ? (e.message || String(e)) : '')
@@ -100,7 +103,7 @@
     const { data, error } = await sb.auth.oauth.getAuthorizationDetails(id)
     if (error) return fail(error)
     // Già consentito in passato: Supabase risponde senza authorization_id e con l'indirizzo a cui tornare.
-    if (!data.authorization_id && data.redirect_url) return location.assign(data.redirect_url)
+    if (!data.authorization_id && data.redirect_url) return leave(data.redirect_url)
     $('client').textContent = (data.client && (data.client.name || data.client.client_name)) || "Un'applicazione"
     $('who').textContent = (data.user && data.user.email) || email
     const scopes = (data.scope || '').split(' ').filter(Boolean)
@@ -113,7 +116,15 @@
     fail(); busy($('ask'), true)
     const { data, error } = yes ? await sb.auth.oauth.approveAuthorization(id) : await sb.auth.oauth.denyAuthorization(id)
     if (error) { busy($('ask'), false); return fail(error) }
-    if (data && data.redirect_url) location.assign(data.redirect_url)
+    if (data && data.redirect_url) leave(data.redirect_url)
+  }
+
+  // Si torna solo a un indirizzo https: mai «javascript:», «data:» o altro, che girerebbero dentro questa pagina (26/12/2026).
+  function leave(address) {
+    let to = null
+    try { to = new URL(address) } catch (e) { to = null }
+    if (!to || to.protocol !== 'https:') return fail("L'indirizzo a cui tornare non è valido: chiudi questa pagina e ricomincia dall'applicazione che vuoi collegare.")
+    location.assign(to.href)
   }
   $('allow').addEventListener('click', () => answer(true))
   $('deny').addEventListener('click', () => answer(false))
